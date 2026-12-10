@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-00ahvfwQ0q3bDG8qDpYIWO3OyJVaWKiXbzVBaXIDSrI='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark"/>
+  <title>КислоРодина | Контроль давления кислорода</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#f3f6fa;background:#0c1323}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 70% -30%,#23476855,transparent 58%),#0c1323}
+    main{max-width:980px;margin:0 auto;padding:24px 17px 80px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:9px 0 25px;flex-wrap:wrap}
+    h1{font-size:clamp(24px,4vw,36px);margin:0;font-weight:800;letter-spacing:-.7px}
+    h2{margin:0 0 15px;font-size:18px}p{line-height:1.55}.muted{color:#91a1bb}.small{font-size:13px}
+    .brand{display:flex;align-items:center;gap:13px}.logo{height:50px;width:50px;border-radius:17px;background:#1a3e59;display:grid;place-items:center;font-size:27px}
+    .badge{border:1px solid #485b7b;color:#b8c5d8;border-radius:999px;padding:8px 12px;font-size:12px;font-weight:800;letter-spacing:.3px}
+    .panel{border:1px solid #283951;background:#141e30db;border-radius:20px;padding:22px;margin-bottom:16px;box-shadow:0 12px 35px #060e1955}
+    .hero{text-align:center;padding:35px 20px;min-height:193px;display:grid;place-content:center;gap:8px;border-radius:15px;background:#293347}
+    .hero .symbol{font-size:37px}.hero .big{font-size:clamp(23px,3.8vw,33px);font-weight:850;line-height:1.2}.hero .meta{font-size:14px;opacity:.9}
+    .hero.ok{background:#123d32;color:#9cf4c6;border:1px solid #1c8b65}.hero.bad{background:#541f2b;color:#ffd2d3;border:1px solid #b64255}.hero.warn{background:#58401d;color:#ffe1a0;border:1px solid #b48b3a}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.tile{background:#0e1929;border:1px solid #273951;border-radius:16px;padding:17px}
+    .tile .k{font-size:13px;color:#93a6c1;margin-bottom:8px}.tile .v{font-weight:800;font-size:19px}.tile .v.safe{color:#7ee7b3}.tile .v.danger{color:#ff929d}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.statistics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}.stat{padding:10px;border-radius:10px;background:#0b1525}.stat .value{font-weight:700;font-size:15px}
+    button{border:0;border-radius:11px;background:#2563eb;color:#fff;padding:12px 18px;font:700 14px system-ui;cursor:pointer;min-height:44px}
+    button:hover{background:#3475ff}button:disabled{opacity:.5;cursor:not-allowed}button.secondary{background:#263853}button.secondary:hover{background:#344a6e}button.warning{background:#b45328}button.warning:hover{background:#ca602f}
+    .actions{display:flex;flex-wrap:wrap;gap:10px}.actions button{flex:1;min-width:145px}
+    label{display:block;color:#aabbd2;font-size:13px;font-weight:650;margin-bottom:7px}
+    input{border:1px solid #3c516f;border-radius:10px;background:#0b1729;color:#fff;padding:12px;width:100%;font-size:14px;min-width:0}
+    input:focus{outline:2px solid #5689fb;border-color:transparent}.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .formgrid .wide{grid-column:1/-1}.hint{font-size:13px;color:#aabbd2}.notice{padding:12px 15px;background:#17283f;border:1px solid #304762;border-radius:12px;margin-top:14px;font-size:13px}
+    .statusline{margin:0 0 10px;color:#aabbd2;font-size:13px;min-height:19px}.ok-text{color:#80ebad}.err-text{color:#ff9c9c}
+    .history{max-height:250px;overflow:auto}.history-item{padding:13px 0;border-bottom:1px solid #293953}.history-item:last-child{border-bottom:0}.history-item .when{font-size:12px;color:#91a4be}
+    [hidden]{display:none!important}
+    @media(max-width:650px){main{padding:16px 12px 45px}.grid,.formgrid{grid-template-columns:1fr}.statistics{grid-template-columns:repeat(2,1fr)}.panel{padding:17px}.actions button{min-width:100%}.hero{padding:27px 12px}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><div class="logo">🫁</div><div><h1>Система контроля давления «КислоРодина»</h1></div></div>
+    <div class="badge" id="connection">НЕ ПОДКЛЮЧЕНО</div>
+  </header>
+  <div class="notice" style="margin-bottom:16px">⚠️ Удалённая информационная панель. Не заменяет местную независимую сигнализацию и не показывает давление в физических единицах: используются только два пороговых контакта.</div>
+  <section class="panel">
+    <div aria-live="polite" id="hero" class="hero"><div class="symbol" id="heroIcon">❔</div><div id="heroText" class="big">НЕТ ПОДТВЕРЖДЁННЫХ ДАННЫХ</div><div id="heroDetails" class="meta">Загрузите личную конфигурацию и нажмите «Подключиться»</div></div>
+    <div class="grid" style="margin-top:15px">
+      <div class="tile"><div class="k">Верхний порог давления</div><div class="v" id="highState">Нет данных</div></div>
+      <div class="tile"><div class="k">Нижний порог давления</div><div class="v" id="lowState">Нет данных</div></div>
+    </div>
+    <div class="statistics">
+      <div class="stat"><div class="k muted small">Достоверный отчёт, МСК</div><div class="value" id="lastSeen">Неизвестно</div></div>
+      <div class="stat"><div class="k muted small">Возраст отчёта</div><div class="value" id="age">—</div></div>
+      <div class="stat"><div class="k muted small">Wi-Fi в момент отчёта</div><div class="value" id="rssi">—</div></div>
+      <div class="stat"><div class="k muted small">Контроллер в момент отчёта</div><div class="value" id="uptime">—</div></div>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="row"><h2>Запросы к устройству</h2><span class="muted small">Ответ подтверждает контроллер</span></div>
+    <p class="muted small">Команды подписываются секретным ключом HMAC-SHA256. Устройство принимает их только в течение 2 минут после создания. Ответы INFO приходят также в личный ntfy-канал администратора.</p>
+    <div class="actions">
+      <button id="btnStatus" disabled>📊 Запросить состояние</button>
+      <button id="btnInfo" class="secondary" disabled>ℹ️ Информация об ESP32</button>
+      <button id="btnHigh" class="warning" disabled>🧪 Тест ВЕРХ</button>
+      <button id="btnLow" class="warning" disabled>🧪 Тест НИЗ</button>
+    </div>
+    <p id="actionLine" class="statusline" aria-live="polite" style="margin-top:13px">Ожидается подключение.</p>
+  </section>
+  <section class="panel">
+    <div class="row"><h2>Подключение</h2><span class="muted small">Секреты не встроены в сайт и не передаются его владельцу</span></div>
+    <p class="hint">Выберите личный JSON-файл администратора на этом устройстве. После закрытия вкладки потребуется выбрать его снова.</p>
+    <label for="cfgFile">Личная конфигурация</label><input id="cfgFile" type="file" accept=".json,application/json" style="margin-bottom:16px">
+    <div class="actions" style="margin-top:16px"><button id="btnConnect" disabled>Подключиться</button><button id="btnRefresh" class="secondary" disabled>Обновить отчёт</button></div>
+    <p id="setupLine" class="statusline" style="margin-top:12px">Нет подключения.</p>
+    <p class="hint">Настройки хранятся только в памяти открытой страницы. При перезагрузке их нужно снова загрузить. Не размещайте личный JSON-файл или папку прошивки в публичном GitHub-репозитории.</p>
+  </section>
+  <section class="panel"><h2>История уведомлений</h2><div class="hint" style="margin-bottom:12px">Сообщения за последние 12 часов из общего канала. Тексты этой ленты не имеют криптографической подписи и не доказывают подлинность состояния прибора.</div><div class="history" id="history">Подключитесь, чтобы загрузить историю.</div></section>
+  <footer class="muted small" style="text-align:center;margin-top:22px">КислоРодина 1.1 · Время по Москве · Сервис ntfy.sh · Только дополнительный удалённый контроль</footer>
+</main>
+<script>'use strict';
+const $ = id => document.getElementById(id);
+const set = (id, value) => { $(id).textContent = value; };
+const buttons = ['btnStatus', 'btnInfo', 'btnHigh', 'btnLow'];
+const hex = data => Array.from(new Uint8Array(data), b => b.toString(16).padStart(2, '0')).join('');
+const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16));
+const encode = value => new TextEncoder().encode(value);
+const stamp = sec => new Date(sec * 1000).toLocaleString('ru-RU', {timeZone:'Europe/Moscow'});
+const ageText = sec => sec < 60 ? Math.floor(sec) + ' с' : sec < 3600 ? Math.floor(sec/60) + ' мин' : Math.floor(sec/3600) + ' ч';
+const staleAfter = 35 * 60;
+let session = null, generation = 0;
+function render() {
+  const s = session, v = s?.latest;
+  const age = v ? Math.max(Date.now()/1000 - v.time, v.ageOnRead + (performance.now()-v.readAt)/1000) : 0;
+  let title = 'НЕТ ПОДТВЕРЖДЁННЫХ ДАННЫХ', details = 'Выберите конфигурацию администратора.', link = 'НЕ ПОДКЛЮЧЕНО', tone = '', icon = '—';
+  let current = false;
+  if (s) {
+    link = 'ОЖИДАНИЕ ESP32'; details = 'Ожидается подписанный отчёт устройства.';
+    if (!navigator.onLine || s.error || (v && (age >= staleAfter || Date.now()/1000 < v.time-5))) {
+      title = 'НЕТ ПОДТВЕРЖДЁННОЙ СВЯЗИ'; icon = '!';
+      link = !navigator.onLine ? 'БРАУЗЕР БЕЗ СЕТИ' : s.error ? 'ЧТЕНИЕ НЕ ПОДТВЕРЖДЕНО' : 'ОТЧЁТ УСТАРЕЛ';
+      details = 'Текущее давление неизвестно.'; tone = 'warn';
+    } else if (v) {
+      current = true; link = 'ЕСТЬ СВЕЖИЙ ОТЧЁТ';
+      title = ['ДАВЛЕНИЕ В НОРМЕ', 'ВЕРХНЯЯ ТРЕВОГА', 'НИЖНЯЯ ТРЕВОГА', 'ОШИБКА ДАТЧИКОВ'][v.mask];
+      tone = v.mask ? 'bad' : 'ok'; icon = v.mask ? '!' : '✓';
+      details = 'По состоянию на ' + stamp(v.time) + ' МСК';
+    }
+  }
+  $('hero').className = 'hero ' + tone;
+  set('heroText',title); set('heroIcon',icon); set('heroDetails',details); set('connection',link);
+  for (const [id,bit] of [['highState',1],['lowState',2]]) {
+    set(id,current ? (v.mask & bit ? 'Сработал' : 'Разомкнут') : 'Нет актуальных данных');
+    $(id).className = current ? 'v ' + (v.mask & bit ? 'danger' : 'safe') : 'v';
+  }
+  set('lastSeen',v ? stamp(v.time) : '—'); set('age',v ? ageText(Math.max(0,age)) : '—');
+  set('rssi',v ? 'Подключён · ' + v.rssi + ' dBm' : '—');
+  set('uptime',v ? v.model + ' · v' + v.version + ' · ' + ageText(v.uptime) + ' · потери очереди ' + v.lost : '—');
+  if (s?.pending && Date.now() >= s.pending.until) {
+    set('actionLine','Подтверждение ESP32 за 2 минуты не получено. Результат команды неизвестен.');
+    s.pending = null;
+  }
+  buttons.forEach(id => $(id).disabled = !s || !!s.pending || !navigator.onLine);
+  $('btnRefresh').disabled = !s;
+}
+async function messages(topic, since) {
+  const response = await fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=' + since,
+    {cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(14000)});
+  if (!response.ok) throw Error('HTTP ' + response.status);
+  const lines = (await response.text()).trim().split('\n').filter(Boolean);
+  return lines.map(line => JSON.parse(line)).filter(m => m.event === 'message' && m.topic === topic);
+}
+async function verify(raw,key) {
+  const p = raw.split('|');
+  if (p.length !== 14 || p[0] !== 'KR2' || p[1] !== 'S' || !/^\d{10}$/.test(p[2]) ||
+      !/^[0-9a-f]{16}$/.test(p[3]) || !/^\d{1,10}$/.test(p[4]) || !/^[01]$/.test(p[5]) ||
+      !/^[01]$/.test(p[6]) || !/^-?\d{1,3}$/.test(p[7]) || !/^\d{1,12}$/.test(p[8]) ||
+      p[9] !== 'ESP32-S3' || p[10] !== '1.1' || !/^\d{1,10}$/.test(p[11]) ||
+      !/^(-|[0-9a-f]{24}\.(ok|error))$/.test(p[12]) || !/^[0-9a-f]{64}$/.test(p[13])) throw Error('Формат отчёта');
+  if (!await crypto.subtle.verify('HMAC',key,bytes(p[13]),encode(p.slice(0,-1).join('|')))) throw Error('Подпись отчёта');
+  const age = Date.now()/1000 - Number(p[2]);
+  if (age < -5) throw Error('Проверьте системное время');
+  return {time:+p[2],boot:p[3],seq:+p[4],mask:+p[5]+2*(+p[6]),rssi:+p[7],uptime:+p[8],
+    model:p[9],version:p[10],lost:+p[11],reply:p[12],ageOnRead:Math.max(0,age),readAt:performance.now()};
+}
+async function refresh(s=session) {
+  if (!s || s !== session || s.reading) return;
+  s.reading = true;
+  try {
+    const list = await messages(s.status, s.latest ? '40m' : '12h');
+    let rejected = 0;
+    for (const message of list) {
+      let v;
+      try { v = await verify(String(message.message),s.key); } catch { rejected++; continue; }
+      if (s !== session) return;
+      if (!s.latest || v.time > s.latest.time || (v.time === s.latest.time &&
+          (v.boot === s.latest.boot && v.seq > s.latest.seq))) s.latest = v;
+      if (s.pending && v.reply.split('.')[0] === s.pending.nonce) {
+        set('actionLine',v.reply.endsWith('.ok') ? 'ESP32 подтвердила команду ' + s.pending.cmd + '.' : 'ESP32 сообщила об ошибке отправки теста.');
+        s.pending = null;
+      }
+    }
+    if (s !== session) return;
+    s.error = rejected > 0;
+    set('setupLine',rejected ? 'Отклонены недостоверные отчёты. Данные требуют повторной проверки.' :
+        s.latest ? 'Подпись последнего отчёта проверена.' : 'Сервер доступен. Достоверного отчёта пока нет.');
+  } catch(e) {
+    if (s !== session) return;
+    s.error = true; set('setupLine','Не удалось получить отчёт ntfy. ' + e.message);
+  } finally { s.reading = false; if (s === session) render(); }
+}
+async function historyLoad(s=session) {
+  if (!s || s !== session || s.historyBusy) return;
+  s.historyBusy = true;
+  try {
+    const list = (await messages(s.alert,'12h')).slice(-25).reverse();
+    if (s !== session) return;
+    const target = $('history'); target.replaceChildren();
+    for (const msg of list) {
+      const row = document.createElement('div'), label=document.createElement('b'), when=document.createElement('div'), body=document.createElement('div');
+      row.className='history-item'; when.className='when'; label.textContent=msg.title || 'Событие';
+      when.textContent=stamp(msg.time)+' МСК'; body.textContent=msg.message;
+      row.append(label,when,body); target.append(row);
+    }
+    if (!list.length) target.textContent='В доступной истории событий нет.';
+  } catch(e) { if (s === session) set('history','Не удалось прочитать историю. ' + e.message); }
+  finally { s.historyBusy = false; }
+}
+async function command(cmd) {
+  const s=session;
+  if (!s || s.pending) return;
+  if (cmd.startsWith('TEST_') && !confirm('Отправить сотрудникам тестовую тревогу?')) return;
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(12))), now = Date.now();
+  s.pending = {nonce,cmd,until:now+120000}; render();
+  try {
+    const base = ['KR2','C',now,nonce,cmd].join('|');
+    const signature=hex(await crypto.subtle.sign('HMAC',s.key,encode(base)));
+    if (s !== session) return;
+    const resp = await fetch('https://ntfy.sh/',{method:'POST',credentials:'omit',
+      body:JSON.stringify({topic:s.admin,title:'Запрос '+cmd,message:base+'|'+signature,priority:1}),
+      signal:AbortSignal.timeout(15000)});
+    if (!resp.ok) throw Error('HTTP '+resp.status);
+    if (s !== session || s.pending?.nonce !== nonce) return;
+    set('actionLine','ntfy принял запрос ' + cmd + '. Ожидается подтверждение ESP32.');
+    setTimeout(()=>refresh(s),20000);
+  } catch(e) {
+    if (s !== session) return;
+    set('actionLine','Передача команды не подтверждена. '+e.message+' · ожидаем возможный ответ ESP32.');
+  }
+}
+function reset() {
+  ++generation; session=null;
+  set('history','Подключитесь, чтобы загрузить историю.'); set('actionLine','Ожидается подключение.'); render();
+}
+$('cfgFile').onchange=()=>{
+  reset(); $('btnConnect').disabled=!$('cfgFile').files.length;
+  set('setupLine','Нажмите «Подключиться», чтобы прочитать выбранный файл.');
+};
+$('btnConnect').onclick=async()=>{
+  reset(); const token=generation;
+  try {
+    const c=JSON.parse(await $('cfgFile').files[0].text());
+    const topics=[c.telemetry_topic,c.admin_topic,c.alert_topic];
+    if (!topics.every(v=>typeof v==='string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v)) ||
+        new Set(topics).size!==3 || !/^[a-f0-9]{64}$/i.test(c.hmac_key_hex)) throw Error('Проверьте конфигурацию.');
+    const key=await crypto.subtle.importKey('raw',bytes(c.hmac_key_hex),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+    if (generation!==token) return;
+    session={status:topics[0],admin:topics[1],alert:topics[2],key};
+    $('btnConnect').disabled=true; set('setupLine','Чтение ntfy…'); set('actionLine','Выберите команду.'); render();
+    refresh(); historyLoad();
+  } catch(e) { if (generation===token) set('setupLine','Ошибка подключения. '+e.message); }
+};
+$('btnRefresh').onclick=()=>{refresh();historyLoad();};
+for(const [id,cmd] of Object.entries({btnStatus:'STATUS',btnInfo:'INFO',btnHigh:'TEST_HIGH',btnLow:'TEST_LOW'})) $(id).onclick=()=>command(cmd);
+setInterval(render,1000); setInterval(()=>refresh(),45000); setInterval(()=>historyLoad(),180000);
+window.addEventListener('offline',()=>{if(session)session.error=true;render();});
+window.addEventListener('online',()=>refresh());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh();}});
+render();
+</script>
+</body>
+</html>

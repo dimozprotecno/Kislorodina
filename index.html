@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UejqUYZ3frZZP73lHNrktvs82zQT88VajfVpOB2e0t8='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ohnVm/OIVClwUuaHcJwQk8y6QhnrCT41HozQvh7jfb8='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -13,6 +13,7 @@
     main{max-width:980px;margin:0 auto;padding:24px 17px 80px}
     header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:9px 0 25px;flex-wrap:wrap}
     h1{font-size:clamp(24px,4vw,36px);margin:0;font-weight:800;letter-spacing:-.7px}
+    .flag-title{display:inline-block;color:#fff;background:linear-gradient(to bottom,#ffffff 0%,#ffffff 33.333%,#0039A6 33.333%,#0039A6 66.667%,#D52B1E 66.667%,#D52B1E 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none;-webkit-text-stroke:.2px rgba(255,255,255,.25)}
     h2{margin:0 0 15px;font-size:18px}p{line-height:1.55}.muted{color:#91a1bb}.small{font-size:13px}
     .brand{display:flex;align-items:center;gap:13px}.logo{height:50px;width:50px;border-radius:17px;background:#1a3e59;display:grid;place-items:center;font-size:27px}
     .badge{border:1px solid #485b7b;color:#b8c5d8;border-radius:999px;padding:8px 12px;font-size:12px;font-weight:800;letter-spacing:.3px}
@@ -51,7 +52,7 @@
         <circle cx="32" cy="34" r="4" fill="#205377"/>
         <text x="32" y="49" text-anchor="middle" font-size="9" font-weight="800" fill="#205377">O₂</text>
         <path d="M25 54h14v6H25z" fill="#8ed6ff"/>
-      </svg></div><div><h1>Система контроля "КИСЛОРОДИНА"</h1></div></div>
+      </svg></div><div><h1>Система контроля "<span class="flag-title">КИСЛОРОДИНА</span>"</h1></div></div>
     <div class="badge" id="connection">ЗАГРУЗКА ДАННЫХ…</div>
   </header>
   <section class="panel">
@@ -92,6 +93,10 @@
         <button type="button" id="btnLow" class="warning" disabled>🧪 Тест НИЗ</button>
       </div>
       <p id="actionLine" class="statusline" aria-live="polite" style="margin-top:13px">Для отправки команд загрузите личную конфигурацию.</p>
+      <hr style="border:0;border-top:1px solid #293953;margin:20px 0">
+      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Дата и время (МСК)</h2><span id="clockLocal" class="muted small"></span></div>
+      <button type="button" class="secondary" id="btnSyncTime" disabled>🕒 Установить время с компьютера</button>
+      <p id="timeLine" class="statusline" aria-live="polite" style="margin-top:12px">Автоматическая синхронизация NTP.</p>
     </div>
   </details>
   <section class="panel"><h2 id="historyTitle">История состояний</h2><div class="history" id="history">Загружаем историю…</div></section>
@@ -103,16 +108,18 @@
 const PUBLIC = Object.freeze({"status":"kislorodina-status-a0a522bc084b27fb2bda57d1","verifyPublicHex":"041e896070ec29921cf348521ea97a5f329c5878e15ba0286d9b5526ba19466aa8617a85087644f110cf9461cbc3a0ada6eeabb256c941fe9a751db4d7680b2bd3"});
 const $ = id => document.getElementById(id);
 const set = (id, value) => { $(id).textContent = value; };
-const buttonIds = ['btnStatus','btnInfo','btnHigh','btnLow'];
+const buttonIds = ['btnStatus','btnInfo','btnHigh','btnLow','btnSyncTime'];
 const hex = data => Array.from(new Uint8Array(data), b => b.toString(16).padStart(2,'0')).join('');
 const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16));
 const encode = value => new TextEncoder().encode(value);
 const stamp = sec => new Date(sec*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
 const ageText = sec => sec < 60 ? Math.floor(sec) + ' с' : sec < 3600 ? Math.floor(sec/60)+' мин' : Math.floor(sec/3600)+' ч';
 const staleAfter = 25*60; // 15-минутные отчёты + 10 минут допуска
-const state = {admin:null,last:null,error:false,reading:false,historyBusy:false,pending:new Map(),sending:false,
+const state = {admin:null,last:null,challenge:null,error:false,reading:false,historyBusy:false,pending:new Map(),sending:false,
   generation:0,lastFetch:0,verifyKeyPromise:null,invalidCount:0};
 function laterThan(v, old) {
+  if(state.challenge && v.boot===state.challenge.boot && old && old.boot!==state.challenge.boot) return true;
+  if(state.challenge && old && old.boot===state.challenge.boot && v.boot!==state.challenge.boot) return false;
   return !old || v.time > old.time || (v.time === old.time && v.boot === old.boot && v.seq > old.seq);
 }
 function ageOf(v){return v ? Math.max(Date.now()/1000-v.time, v.ageOnRead+(performance.now()-v.readAt)/1000) : 0;}
@@ -121,10 +128,15 @@ function render() {
   const age = ageOf(v);
   const networkBad = !navigator.onLine || state.error;
   const expired = v && (age >= staleAfter || v.time > Date.now()/1000+5);
-  const current = !!v && !networkBad && !expired;
+  const waitingForTime = !!state.challenge && Date.now()/1000-state.challenge.posted < 35*60 && (!v || v.boot!==state.challenge.boot);
+  const current = !!v && !networkBad && !expired && !waitingForTime;
   let title='ОЖИДАНИЕ ДАННЫХ', details='Обновляем состояние…';
   let link='ОЖИДАЕМ ДАННЫЕ', tone='', icon='?';
-  if (networkBad || expired) {
+  if (waitingForTime && !networkBad) {
+    title='НЕТ СИНХРОНИЗАЦИИ ВРЕМЕНИ';
+    details='Контроллер ожидает NTP или настройки часов администратором.';
+    link='ОЖИДАНИЕ ВРЕМЕНИ'; tone='warn'; icon='!';
+  } else if (networkBad || expired) {
     title='НЕТ СВЯЗИ';
     details=v?'Последний отчёт: '+stamp(v.time)+' МСК. Актуальное состояние неизвестно.':'Актуальное состояние неизвестно.';
     link=!navigator.onLine?'БРАУЗЕР БЕЗ СЕТИ':state.error?'ОШИБКА ЧТЕНИЯ':'ОТЧЁТ УСТАРЕЛ'; tone='warn'; icon='!';
@@ -149,10 +161,12 @@ function render() {
   set('age',v?ageText(Math.max(0,age)):'—');
   set('rssi',v?v.rssi+' dBm':'—');
   set('uptime',v?v.model+' · '+ageText(v.uptime):'—');
+  set('clockLocal',stamp(Date.now()/1000)+' МСК');
   for (const [nonce,pending] of state.pending) {
     if(Date.now()>=pending.until){
       state.pending.delete(nonce);
       set('actionLine','Нет ответа ESP32 на '+pending.cmd+'. Выполнение неизвестно.');
+      if(pending.cmd==='SYNC_TIME') set('timeLine','Нет подтверждения установки часов.');
     }
   }
   buttonIds.forEach(id=>$(id).disabled=!admin || state.sending || !navigator.onLine);
@@ -174,7 +188,7 @@ function parseReport(raw) {
   if (p.length!==14 || p[0]!=='KR3' || p[1]!=='S' || !/^\d{10}$/.test(p[2]) ||
       !/^[0-9a-f]{16}$/.test(p[3]) || !/^\d{1,10}$/.test(p[4]) || !/^[01]$/.test(p[5]) ||
       !/^[01]$/.test(p[6]) || !/^-?\d{1,3}$/.test(p[7]) || !/^\d{1,12}$/.test(p[8]) ||
-      p[9]!=='ESP32-S3' || p[10]!=='1.3' || !/^\d{1,10}$/.test(p[11]) ||
+      p[9]!=='ESP32-S3' || !/^1\.(3|4)$/.test(p[10]) || !/^\d{1,10}$/.test(p[11]) ||
       !/^(-|[0-9a-f]{24}\.(ok|error))$/.test(p[12]) || !/^[0-9a-f]{128}$/.test(p[13])) throw Error('Формат отчёта KR3');
   const age=Date.now()/1000-Number(p[2]);
   if (age < -5 || age > 14*86400) throw Error('Недостоверное время отчёта');
@@ -197,6 +211,20 @@ async function verifiedReport(msg) {
   const valid=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,bytes(v.sig),encode(v.raw));
   return valid?v:null;
 }
+// Подписанный ESP32 вызов восстановления времени после полной потери питания.
+// KR4|B|boot_id|one_time_challenge|mask|ecdsa_signature
+async function verifiedChallenge(msg){
+  const fields=String(msg.message||'').split('|');
+  if(fields.length!==6 || fields[0]!=='KR4' || fields[1]!=='B' ||
+    !/^[0-9a-f]{16}$/.test(fields[2]) || !/^[0-9a-f]{24}$/.test(fields[3]) ||
+    !/^[0-3]$/.test(fields[4]) || !/^[0-9a-f]{128}$/.test(fields[5])) return null;
+  const posted=Number(msg.time);
+  if(!Number.isFinite(posted) || Math.abs(Date.now()/1000-posted)>35*60) return null;
+  const key=await getVerifyKey();
+  const good=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,bytes(fields[5]),
+    encode(fields.slice(0,5).join('|')));
+  return good?{boot:fields[2],token:fields[3],posted}:null;
+}
 async function refresh() {
   if(state.reading)return;
   state.reading=true;render();
@@ -205,6 +233,12 @@ async function refresh() {
     const list=await messages(PUBLIC.status,'12h');
     let bad=0, matched=0;
     for (const msg of list) {
+      if(String(msg.message||'').startsWith('KR4|B|')) {
+        const challenge=await verifiedChallenge(msg);
+        if(challenge && (!state.challenge || challenge.posted>=state.challenge.posted)) state.challenge=challenge;
+        else if(!challenge) bad++;
+        continue;
+      }
       const v=await verifiedReport(msg);
       if(!v){bad++;continue;}
       matched++;
@@ -212,6 +246,7 @@ async function refresh() {
       const nonce=v.reply.split('.')[0];
       const awaited=state.pending.get(nonce);
       if(awaited){
+        if(awaited.cmd==='SYNC_TIME') set('timeLine',v.reply.endsWith('.ok')?'Время установлено на ESP32.':'ESP32 отклонила установку времени.');
         set('actionLine',v.reply.endsWith('.ok')?
           'ESP32 подтвердила '+awaited.cmd+'.':'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
         state.pending.delete(nonce);
@@ -220,6 +255,9 @@ async function refresh() {
     if (generation!==state.generation)return;
     state.invalidCount=bad;
     state.lastFetch=Date.now();state.error=false;
+    if(state.challenge && (!state.last || state.challenge.boot!==state.last.boot)) {
+      set('timeLine','ESP32 ожидает время. Для восстановления нажмите кнопку ниже.');
+    }
   }catch(e){if(generation===state.generation){state.error=true;}}
   finally{state.reading=false;render();}
 }
@@ -257,11 +295,18 @@ async function command(cmd) {
   const s=state.admin;
   if(!s || state.sending || !navigator.onLine)return;
   if(cmd.startsWith('TEST_')&&!confirm('Отправить сотрудникам ТЕСТОВОЕ уведомление?'))return;
+  if(cmd==='SYNC_TIME'&&!confirm('Установить на ESP32 московское время '+stamp(Date.now()/1000)+' по часам этого компьютера?'))return;
   $('adminPanel').open=true;
   const nonce=hex(crypto.getRandomValues(new Uint8Array(12))),now=Date.now();
+  const ch=state.challenge;
+  // При отсутствии NTP ESP32 подписывает идентификатор этой загрузки. Обычная
+  // команда требует точных часов, резервная опирается на одноразовый challenge.
+  const needsBootstrap=cmd==='SYNC_TIME' && ch && Date.now()/1000-ch.posted<35*60 &&
+    (!state.last || state.last.boot!==ch.boot);
   state.sending=true;render();
   try {
-    const base=['KR2','C',now,nonce,cmd].join('|');
+    const base=needsBootstrap ? ['KR4','T',now,nonce,ch.boot,ch.token].join('|')
+      : ['KR2','C',now,nonce,cmd].join('|');
     const signature=hex(await crypto.subtle.sign('HMAC',s.key,encode(base)));
     if(s!==state.admin)return;
     const resp=await fetch('https://ntfy.sh/',{method:'POST',credentials:'omit',
@@ -272,6 +317,7 @@ async function command(cmd) {
     if(s!==state.admin)return;
     state.pending.set(nonce,{nonce,cmd,until:now+120000});
     set('actionLine','Запрос '+cmd+' отправлен. Ожидаем ответ устройства.');
+    if(cmd==='SYNC_TIME') set('timeLine','Команда синхронизации отправлена. Ожидаем подтверждение ESP32.');
     setTimeout(refresh,20000);
   }catch(e){if(s===state.admin){set('actionLine','Команда не отправлена: '+e.message);}}
   finally{state.sending=false;render();}
@@ -281,6 +327,7 @@ function lock() {
   $('cfgFile').value='';$('btnConnect').disabled=true;
   set('adminLine','Доступ закрыт.');
   set('actionLine','Загрузите личный файл для отправки команд.');
+  set('timeLine','Автоматическая синхронизация NTP.');
   render();
 }
 $('cfgFile').addEventListener('change',()=>{
@@ -300,6 +347,7 @@ $('btnConnect').addEventListener('click',async()=>{
     state.generation++;state.admin={admin:c.admin_topic,key};state.pending.clear();
     set('adminLine','Доступ открыт до выхода или закрытия вкладки.');
     set('actionLine','Можно отправлять команды.');
+    set('timeLine','NTP автоматически. При необходимости установите время с компьютера.');
     $('btnConnect').disabled=true;$('cfgFile').value='';
     $('adminPanel').open=true;
     render();
@@ -307,7 +355,7 @@ $('btnConnect').addEventListener('click',async()=>{
 });
 $('btnLock').addEventListener('click',lock);
 $('btnRefresh').addEventListener('click',()=>{refresh();historyLoad();});
-for(const [id,cmd] of Object.entries({btnStatus:'STATUS',btnInfo:'INFO',btnHigh:'TEST_HIGH',btnLow:'TEST_LOW'}))$(''+id).addEventListener('click',()=>command(cmd));
+for(const [id,cmd] of Object.entries({btnStatus:'STATUS',btnInfo:'INFO',btnHigh:'TEST_HIGH',btnLow:'TEST_LOW',btnSyncTime:'SYNC_TIME'}))$(''+id).addEventListener('click',()=>command(cmd));
 setInterval(render,1000);
 setInterval(refresh,45000); // чтение GET, НЕ публикация сообщения
 setInterval(historyLoad,180000);

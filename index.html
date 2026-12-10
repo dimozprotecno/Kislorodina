@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-raPKOvdWwJjfOUi+rbRLvyHYwpvP/j/30G/edcDp94I='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UejqUYZ3frZZP73lHNrktvs82zQT88VajfVpOB2e0t8='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
-  <title>КислоРодина | Контроль давления кислорода</title>
+  <title>Система контроля "КИСЛОРОДИНА"</title>
   <style>
     :root{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#f3f6fa;background:#0c1323}
     *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 70% -30%,#23476855,transparent 58%),#0c1323}
@@ -51,10 +51,9 @@
         <circle cx="32" cy="34" r="4" fill="#205377"/>
         <text x="32" y="49" text-anchor="middle" font-size="9" font-weight="800" fill="#205377">O₂</text>
         <path d="M25 54h14v6H25z" fill="#8ed6ff"/>
-      </svg></div><div><h1>Система контроля давления «КислоРодина»</h1></div></div>
+      </svg></div><div><h1>Система контроля "КИСЛОРОДИНА"</h1></div></div>
     <div class="badge" id="connection">ЗАГРУЗКА ДАННЫХ…</div>
   </header>
-  <div class="notice" style="margin-bottom:16px">⚠️ Удалённая информационная панель. Не заменяет местную независимую сигнализацию и не показывает давление в физических единицах: используются только два пороговых контакта.</div>
   <section class="panel">
     <div aria-live="polite" id="hero" class="hero"><div class="symbol" id="heroIcon">❔</div><div id="heroText" class="big">НЕТ ПОДТВЕРЖДЁННЫХ ДАННЫХ</div><div id="heroDetails" class="meta">Получаем последний доступный отчёт с ntfy…</div></div>
     <div class="grid" style="margin-top:15px">
@@ -68,33 +67,35 @@
       <div class="stat"><div class="k muted small">Контроллер в момент отчёта</div><div class="value" id="uptime">—</div></div>
     </div>
   </section>
-  <section class="panel">
-    <div class="row"><h2>Общедоступный мониторинг</h2><button id="btnRefresh" class="secondary">↻ Обновить данные</button></div>
-    <p class="hint" id="trustLine" aria-live="polite">Подлинность каждого показания проверяется публичным ключом ECDSA P-256. Секретный файл нужен только для административных команд.</p>
-    <p id="setupLine" class="statusline" style="margin-top:12px">Получаем последние данные.</p>
-  </section>
+  <div class="row" style="justify-content:flex-end;margin-bottom:16px">
+    <button id="btnRefresh" class="secondary" type="button">↻ Обновить данные</button>
+  </div>
   <details class="panel" id="adminPanel">
-    <summary class="admin-summary">🔐 Администрирование (нужен секретный файл)</summary>
+    <summary class="admin-summary">🔐 Администрирование <span id="adminBadge" class="muted small"></span></summary>
     <div style="padding-top:18px">
-      <p class="hint">Просмотр состояния доступен всем. Административные команды доступны только с личным файлом <code>private-config.json</code>. Файл остаётся в памяти этой вкладки, не публикуется в GitHub и не отправляется в ntfy.</p>
-      <label for="cfgFile">Загрузить личный файл</label>
-      <input id="cfgFile" type="file" accept=".json,application/json" style="margin-bottom:12px">
-      <div class="actions"><button id="btnConnect" disabled>Открыть доступ администратора</button><button id="btnLock" class="secondary" disabled>Закрыть доступ</button></div>
-      <p id="adminLine" class="statusline" aria-live="polite" style="margin-top:12px">Доступ администратора закрыт.</p>
+      <div id="adminLogin">
+        <label for="cfgFile">Личный файл доступа (.json)</label>
+        <input id="cfgFile" type="file" accept=".json,application/json" style="margin-bottom:12px">
+        <button id="btnConnect" type="button" disabled>Открыть доступ</button>
+      </div>
+      <div id="adminLogged" hidden class="row">
+        <strong class="ok-text">✓ Доступ открыт</strong>
+        <button id="btnLock" type="button" class="secondary">Выйти</button>
+      </div>
+      <p id="adminLine" class="statusline" aria-live="polite" style="margin-top:12px">Доступ закрыт.</p>
       <hr style="border:0;border-top:1px solid #293953;margin:18px 0">
       <h2>Запросы к ESP32</h2>
-      <p class="muted small">Команды подписываются HMAC-SHA256. Устройство принимает их только в течение 2 минут после создания. Подтверждение проверяется по цифровой подписи ECDSA P-256.</p>
       <div class="actions">
-        <button id="btnStatus" disabled>📊 Запросить состояние</button>
-        <button id="btnInfo" class="secondary" disabled>ℹ️ Информация об ESP32</button>
-        <button id="btnHigh" class="warning" disabled>🧪 Тест ВЕРХ</button>
-        <button id="btnLow" class="warning" disabled>🧪 Тест НИЗ</button>
+        <button type="button" id="btnStatus" disabled>📊 Запросить состояние</button>
+        <button type="button" id="btnInfo" class="secondary" disabled>ℹ️ Информация об ESP32</button>
+        <button type="button" id="btnHigh" class="warning" disabled>🧪 Тест ВЕРХ</button>
+        <button type="button" id="btnLow" class="warning" disabled>🧪 Тест НИЗ</button>
       </div>
       <p id="actionLine" class="statusline" aria-live="polite" style="margin-top:13px">Для отправки команд загрузите личную конфигурацию.</p>
     </div>
   </details>
-  <section class="panel"><h2 id="historyTitle">История состояний (публично)</h2><div id="historyHint" class="hint" style="margin-bottom:12px">История восстановлена из технических отчётов с проверенной цифровой подписью ESP32.</div><div class="history" id="history">Загружаем историю…</div></section>
-  <footer class="muted small" style="text-align:center;margin-top:22px">КислоРодина 1.3 · Время по Москве · Сервис ntfy.sh · Только дополнительный удалённый контроль</footer>
+  <section class="panel"><h2 id="historyTitle">История состояний</h2><div class="history" id="history">Загружаем историю…</div></section>
+  
 </main>
 <script>'use strict';
 // Публичные сведения: имя технической темы и ОТКРЫТЫЙ ключ ECDSA.
@@ -109,7 +110,7 @@ const encode = value => new TextEncoder().encode(value);
 const stamp = sec => new Date(sec*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
 const ageText = sec => sec < 60 ? Math.floor(sec) + ' с' : sec < 3600 ? Math.floor(sec/60)+' мин' : Math.floor(sec/3600)+' ч';
 const staleAfter = 25*60; // 15-минутные отчёты + 10 минут допуска
-const state = {admin:null,last:null,error:false,reading:false,historyBusy:false,pending:null,
+const state = {admin:null,last:null,error:false,reading:false,historyBusy:false,pending:new Map(),sending:false,
   generation:0,lastFetch:0,verifyKeyPromise:null,invalidCount:0};
 function laterThan(v, old) {
   return !old || v.time > old.time || (v.time === old.time && v.boot === old.boot && v.seq > old.seq);
@@ -121,21 +122,21 @@ function render() {
   const networkBad = !navigator.onLine || state.error;
   const expired = v && (age >= staleAfter || v.time > Date.now()/1000+5);
   const current = !!v && !networkBad && !expired;
-  let title='ОЖИДАЕМ ПОДПИСАННЫЙ ОТЧЁТ', details='Запрашиваем сведения у ntfy…';
+  let title='ОЖИДАНИЕ ДАННЫХ', details='Обновляем состояние…';
   let link='ОЖИДАЕМ ДАННЫЕ', tone='', icon='?';
   if (networkBad || expired) {
-    title='НЕТ ПОДТВЕРЖДЁННОЙ СВЯЗИ';
-    details='Текущее давление неизвестно. Ниже показан последний достоверно подписанный отчёт, если он имеется.';
+    title='НЕТ СВЯЗИ';
+    details=v?'Последний отчёт: '+stamp(v.time)+' МСК. Актуальное состояние неизвестно.':'Актуальное состояние неизвестно.';
     link=!navigator.onLine?'БРАУЗЕР БЕЗ СЕТИ':state.error?'ОШИБКА ЧТЕНИЯ':'ОТЧЁТ УСТАРЕЛ'; tone='warn'; icon='!';
   } else if (current) {
     title=['ДАВЛЕНИЕ В НОРМЕ','ВЕРХНЯЯ ТРЕВОГА','НИЖНЯЯ ТРЕВОГА','ОШИБКА ДАТЧИКОВ'][v.mask];
-    details = 'Подпись ESP32 проверена. Отчёт от ' + stamp(v.time) + ' МСК.';
+    details = 'Обновлено: ' + stamp(v.time) + ' МСК.';
     tone = v.mask ? 'bad' : 'ok'; icon = v.mask ? '!' : '✓';
-    link = 'ПОДЛИННОСТЬ ПОДТВЕРЖДЕНА';
+    link = 'НА СВЯЗИ';
   } else if (state.lastFetch) {
     title='НЕТ ПОДТВЕРЖДЁННЫХ ДАННЫХ';
-    details='В ntfy нет свежих отчётов ESP32 с действительной цифровой подписью.';
-    link='ПОДПИСАННЫЙ ОТЧЁТ НЕ НАЙДЕН'; tone='warn'; icon='!';
+    details='Нет актуальных данных с контроллера.';
+    link='НЕТ ДАННЫХ'; tone='warn'; icon='!';
   }
   $('hero').className='hero '+tone;
   set('heroText',title);set('heroIcon',icon);set('heroDetails',details);set('connection',link);
@@ -146,18 +147,19 @@ function render() {
   }
   set('lastSeen',v?stamp(v.time):'—');
   set('age',v?ageText(Math.max(0,age)):'—');
-  set('rssi',v?'При отчёте: '+v.rssi+' dBm':'—');
-  set('uptime',v?v.model+' · v'+v.version+' · работа '+ageText(v.uptime)+' · потеряно '+v.lost:'—');
-  set('trustLine','Показания принимаются ТОЛЬКО после проверки ECDSA P-256 открытым ключом. ' +
-      'Без секретного файла можно просматривать статус; для команд администратора требуется личный JSON. ' +
-      'Удалённая страница не заменяет штатную местную сигнализацию.');
-  if (state.pending && Date.now() >= state.pending.until) {
-    set('actionLine','Подтверждение ESP32 за 2 минуты не получено. Исполнение команды неизвестно.');
-    state.pending=null;
+  set('rssi',v?v.rssi+' dBm':'—');
+  set('uptime',v?v.model+' · '+ageText(v.uptime):'—');
+  for (const [nonce,pending] of state.pending) {
+    if(Date.now()>=pending.until){
+      state.pending.delete(nonce);
+      set('actionLine','Нет ответа ESP32 на '+pending.cmd+'. Выполнение неизвестно.');
+    }
   }
-  buttonIds.forEach(id=>$(id).disabled=!admin || !!state.pending || !navigator.onLine);
+  buttonIds.forEach(id=>$(id).disabled=!admin || state.sending || !navigator.onLine);
   $('btnRefresh').disabled=state.reading;
-  $('btnLock').disabled=!admin;
+  $('adminLogin').hidden=!!admin;
+  $('adminLogged').hidden=!admin;
+  set('adminBadge',admin?'· доступ открыт':'');
 }
 async function messages(topic,since) {
   const response=await fetch('https://ntfy.sh/'+encodeURIComponent(topic)+'/json?poll=1&since='+since,
@@ -207,20 +209,18 @@ async function refresh() {
       if(!v){bad++;continue;}
       matched++;
       if (laterThan(v,state.last))state.last=v;
-      if (state.pending && v.reply.split('.')[0]===state.pending.nonce) {
+      const nonce=v.reply.split('.')[0];
+      const awaited=state.pending.get(nonce);
+      if(awaited){
         set('actionLine',v.reply.endsWith('.ok')?
-          'ESP32 подтвердила команду '+state.pending.cmd+'.':
-          'ESP32 сообщила об ошибке выполнения команды.');
-        state.pending=null;
+          'ESP32 подтвердила '+awaited.cmd+'.':'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
+        state.pending.delete(nonce);
       }
     }
     if (generation!==state.generation)return;
     state.invalidCount=bad;
     state.lastFetch=Date.now();state.error=false;
-    set('setupLine',matched?
-      'Проверено '+matched+' подписанных отчётов ESP32.'+(bad?' Отклонено '+bad+' записей с неверной подписью/форматом.':''):
-      'ntfy доступен, но подписанных отчётов ESP32 пока нет.'+(bad?' Отклонено '+bad+' недостоверных записей.':''));
-  }catch(e){if(generation===state.generation){state.error=true;set('setupLine','Не удалось получить или проверить данные ntfy: '+e.message);}}
+  }catch(e){if(generation===state.generation){state.error=true;}}
   finally{state.reading=false;render();}
 }
 async function historyLoad() {
@@ -236,7 +236,7 @@ async function historyLoad() {
     for(const v of reports) {
       if(previous===null || v.mask!==previous) {
         rows.push({title:['Норма','Верхняя тревога','Нижняя тревога','Ошибка датчиков'][v.mask],when:v.time,
-          body:'Подпись подтверждена · ' + (v.mask?'Сработавшие пороги: '+v.mask:'Давление между порогами')});
+          body:v.mask?'Сработали датчики порога':'Оба датчика порога неактивны'});
       }
       previous=v.mask;
     }
@@ -249,18 +249,17 @@ async function historyLoad() {
       when.textContent=stamp(msg.when)+' МСК';body.textContent=msg.body;
       row.append(label,when,body);target.append(row);
     }
-    if(!rows.length)target.textContent='Подписанных событий за последние 12 часов нет.';
-    set('historyTitle','История состояний (подпись проверена)');
-    set('historyHint','История из цифрово подписанных технических отчётов ESP32, доступных в кэше ntfy около 12 часов. Не является долгосрочным архивом.');
+    if(!rows.length)target.textContent='За последние 12 часов событий нет.';
   }catch(e){set('history','Не удалось прочитать или проверить историю: '+e.message);}
   finally{state.historyBusy=false;}
 }
 async function command(cmd) {
   const s=state.admin;
-  if(!s || state.pending || !navigator.onLine)return;
+  if(!s || state.sending || !navigator.onLine)return;
   if(cmd.startsWith('TEST_')&&!confirm('Отправить сотрудникам ТЕСТОВОЕ уведомление?'))return;
+  $('adminPanel').open=true;
   const nonce=hex(crypto.getRandomValues(new Uint8Array(12))),now=Date.now();
-  state.pending={nonce,cmd,until:now+120000};render();
+  state.sending=true;render();
   try {
     const base=['KR2','C',now,nonce,cmd].join('|');
     const signature=hex(await crypto.subtle.sign('HMAC',s.key,encode(base)));
@@ -270,16 +269,18 @@ async function command(cmd) {
       body:JSON.stringify({topic:s.admin,title:'Запрос '+cmd,message:base+'|'+signature,priority:1}),
       signal:AbortSignal.timeout(15000)});
     if(!resp.ok)throw Error('HTTP '+resp.status);
-    if(s!==state.admin||state.pending?.nonce!==nonce)return;
-    set('actionLine','ntfy принял запрос '+cmd+'. Ожидается подписанный ответ ESP32.');
+    if(s!==state.admin)return;
+    state.pending.set(nonce,{nonce,cmd,until:now+120000});
+    set('actionLine','Запрос '+cmd+' отправлен. Ожидаем ответ устройства.');
     setTimeout(refresh,20000);
-  }catch(e){if(s===state.admin){state.pending=null;set('actionLine','Не удалось подтвердить передачу команды: '+e.message);render();}}
+  }catch(e){if(s===state.admin){set('actionLine','Команда не отправлена: '+e.message);}}
+  finally{state.sending=false;render();}
 }
 function lock() {
-  state.generation++;state.admin=null;state.pending=null;
+  state.generation++;state.admin=null;state.pending.clear();state.sending=false;
   $('cfgFile').value='';$('btnConnect').disabled=true;
-  set('adminLine','Доступ администратора закрыт. Публичный просмотр остаётся доступен.');
-  set('actionLine','Для команд загрузите личный файл.');
+  set('adminLine','Доступ закрыт.');
+  set('actionLine','Загрузите личный файл для отправки команд.');
   render();
 }
 $('cfgFile').addEventListener('change',()=>{
@@ -296,10 +297,11 @@ $('btnConnect').addEventListener('click',async()=>{
         new Set([c.telemetry_topic,c.alert_topic,c.admin_topic]).size!==3 ||
         typeof c.hmac_key_hex!=='string'|| !/^[a-f0-9]{64}$/i.test(c.hmac_key_hex))throw Error('Файл не подходит к опубликованной панели.');
     const key=await crypto.subtle.importKey('raw',bytes(c.hmac_key_hex),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-    state.generation++;state.admin={admin:c.admin_topic,key};state.pending=null;
-    set('adminLine','Личный файл загружен. Кнопки администратора доступны.');
-    set('actionLine','Можно отправить команду. Подтверждение появится после нового отчёта ESP32.');
-    $('btnConnect').disabled=true;
+    state.generation++;state.admin={admin:c.admin_topic,key};state.pending.clear();
+    set('adminLine','Доступ открыт до выхода или закрытия вкладки.');
+    set('actionLine','Можно отправлять команды.');
+    $('btnConnect').disabled=true;$('cfgFile').value='';
+    $('adminPanel').open=true;
     render();
   }catch(e){set('adminLine','Ошибка файла: '+e.message);}
 });

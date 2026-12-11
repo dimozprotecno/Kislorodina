@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UpyrzJfA+imNvJrrznr9yQiG470PVeiDis3I1JV7bGo='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3Kd2iMLTwJLHLf+1MGEW1ZLV5pGampWgtf6KpwPI3tY='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -216,6 +216,55 @@ async function verifiedChallenge(msg){
     encode(fields.slice(0,5).join('|')));
   return good?{boot:fields[2],token:fields[3],posted}:null;
 }
+// Один путь обработки для опроса и постоянной подписки.
+function acceptReport(v) {
+  const changed=laterThan(v,state.last);
+  if(changed)state.last=v;
+  const nonce=v.reply.split('.')[0];
+  const awaited=state.pending.get(nonce);
+  if(awaited){
+    if(awaited.cmd==='SYNC_TIME') set('timeLine',v.reply.endsWith('.ok')?'Время установлено на ESP32.':'ESP32 отклонила установку времени.');
+    set('actionLine',v.reply.endsWith('.ok')?
+      'ESP32 подтвердила '+awaited.cmd+'.':'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
+    state.pending.delete(nonce);
+  }
+  return changed;
+}
+// Поток только для чтения. При сбое остаётся штатный опрос раз в 45 секунд.
+let liveSource=null;
+function startLive(){
+  if(typeof EventSource==='undefined'||liveSource)return;
+  try{
+    const source=new EventSource('https://ntfy.sh/'+encodeURIComponent(PUBLIC.status)+'/sse');
+    liveSource=source;
+    let opened=false;
+    source.onopen=()=>{
+      if(opened){refresh();historyLoad();}
+      opened=true;
+    };
+    source.onmessage=async e=>{
+      try{
+        const msg=JSON.parse(e.data);
+        if(msg.event!=='message'||msg.topic!==PUBLIC.status)return;
+        if(String(msg.message||'').startsWith('KR4|B|')){
+          const ch=await verifiedChallenge(msg);
+          if(!ch)return;
+          if(!state.challenge||ch.posted>=state.challenge.posted)state.challenge=ch;
+          if(!state.last||state.challenge.boot!==state.last.boot)set('timeLine','ESP32 ожидает время. Для восстановления нажмите кнопку ниже.');
+          state.lastFetch=Date.now();state.error=false;render();return;
+        }
+        const v=await verifiedReport(msg);
+        if(!v)return;
+        const previous=state.last;
+        const changed=acceptReport(v);
+        state.lastFetch=Date.now();state.error=false;render();
+        if(changed&&(!previous||previous.mask!==v.mask))historyLoad();
+      }catch(e){/* Неверные сообщения не меняют состояние. */}
+    };
+    // EventSource сам переподключается. Опрос остаётся резервом и при ошибке потока.
+    source.onerror=()=>{};
+  }catch(e){/* Резервный опрос уже включён. */}
+}
 async function refresh() {
   if(state.reading)return;
   state.reading=true;render();
@@ -233,15 +282,7 @@ async function refresh() {
       const v=await verifiedReport(msg);
       if(!v){bad++;continue;}
       matched++;
-      if (laterThan(v,state.last))state.last=v;
-      const nonce=v.reply.split('.')[0];
-      const awaited=state.pending.get(nonce);
-      if(awaited){
-        if(awaited.cmd==='SYNC_TIME') set('timeLine',v.reply.endsWith('.ok')?'Время установлено на ESP32.':'ESP32 отклонила установку времени.');
-        set('actionLine',v.reply.endsWith('.ok')?
-          'ESP32 подтвердила '+awaited.cmd+'.':'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
-        state.pending.delete(nonce);
-      }
+      acceptReport(v);
     }
     if (generation!==state.generation)return;
     state.invalidCount=bad;
@@ -353,7 +394,7 @@ setInterval(historyLoad,180000);
 window.addEventListener('offline',()=>{state.error=true;render();});
 window.addEventListener('online',()=>{refresh();historyLoad();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh();}});
-render();refresh();historyLoad();
+render();refresh();historyLoad();startLive();
 </script>
 </body>
 </html>

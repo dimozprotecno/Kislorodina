@@ -23,7 +23,7 @@
     .hero.ok{background:#123d32;color:#9cf4c6;border:1px solid #1c8b65}.hero.bad{background:#541f2b;color:#ffd2d3;border:1px solid #b64255}.hero.warn{background:#58401d;color:#ffe1a0;border:1px solid #b48b3a}
     .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.tile{background:#0e1929;border:1px solid #273951;border-radius:16px;padding:17px}
     .tile .k{font-size:13px;color:#93a6c1;margin-bottom:8px}.tile .v{font-weight:800;font-size:19px}.tile .v.safe{color:#7ee7b3}.tile .v.danger{color:#ff929d}
-    .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.statistics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}.stat{padding:10px;border-radius:10px;background:#0b1525}.stat .value{font-weight:700;font-size:15px}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.statistics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}.stat{padding:10px;border-radius:10px;background:#0b1525}.stat .value{font-weight:700;font-size:15px}
     button{border:0;border-radius:11px;background:#2563eb;color:#fff;padding:12px 18px;font:700 14px system-ui;cursor:pointer;min-height:44px}
     button:hover{background:#3475ff}button:disabled{opacity:.5;cursor:not-allowed}button.secondary{background:#263853}button.secondary:hover{background:#344a6e}button.warning{background:#b45328}button.warning:hover{background:#ca602f}
     .actions{display:flex;flex-wrap:wrap;gap:10px}.actions button{flex:1;min-width:145px}
@@ -55,7 +55,6 @@
       </svg></div><div><h1>Система контроля "<span class="flag-title">КИСЛОРОДИНА</span>"</h1></div></div>
     <div class="badge" id="connection">ЗАГРУЗКА ДАННЫХ…</div>
   </header>
-  <div class="panel" id="commissioning" style="background:#58401d;border-color:#b48b3a;color:#ffe1a0;font-weight:800">ПУСКОНАЛАДКА: данные могут быть испытательными. Не использовать для контроля давления до завершения испытаний на объекте.</div>
   <section class="panel">
     <div aria-live="polite" id="hero" class="hero"><div class="symbol" id="heroIcon">❔</div><div id="heroText" class="big">НЕТ ПОДТВЕРЖДЁННЫХ ДАННЫХ</div><div id="heroDetails" class="meta">Получаем последний доступный отчёт с ntfy…</div></div>
     <div class="statistics">
@@ -63,7 +62,7 @@
       <div class="stat"><div class="k muted small">Возраст отчёта</div><div class="value" id="age">—</div></div>
       <div class="stat"><div class="k muted small">Уровень сигнала Wi-Fi</div><div class="value" id="rssi">—</div></div>
       <div class="stat"><div class="k muted small">Контроллер</div><div class="value" id="uptime">—</div></div>
-      <div class="stat"><div class="k muted small">Время работы (на момент отчёта)</div><div class="value" id="runTime">—</div></div>
+      <div class="stat"><div class="k muted small">Время работы контроллера</div><div class="value" id="runTime">—</div></div>
       <div class="stat"><div class="k muted small">Сервер последнего отчёта</div><div class="value" id="server">—</div></div>
     </div>
   </section>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3Kd2iMLTwJLHLf+1MGEW1ZLV5pGampWgtf6KpwPI3tY='; style-src 'unsafe-inline'; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qMJT/VEn47gwvDDBo5DKbEGbV5sj6VS4Acyf3ijPXG4='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -55,6 +55,7 @@
       </svg></div><div><h1>Система контроля "<span class="flag-title">КИСЛОРОДИНА</span>"</h1></div></div>
     <div class="badge" id="connection">ЗАГРУЗКА ДАННЫХ…</div>
   </header>
+  <div class="panel" id="commissioning" style="background:#58401d;border-color:#b48b3a;color:#ffe1a0;font-weight:800">ПУСКОНАЛАДКА: данные могут быть испытательными. Не использовать для контроля давления до завершения испытаний на объекте.</div>
   <section class="panel">
     <div aria-live="polite" id="hero" class="hero"><div class="symbol" id="heroIcon">❔</div><div id="heroText" class="big">НЕТ ПОДТВЕРЖДЁННЫХ ДАННЫХ</div><div id="heroDetails" class="meta">Получаем последний доступный отчёт с ntfy…</div></div>
     <div class="statistics">
@@ -62,6 +63,8 @@
       <div class="stat"><div class="k muted small">Возраст отчёта</div><div class="value" id="age">—</div></div>
       <div class="stat"><div class="k muted small">Уровень сигнала Wi-Fi</div><div class="value" id="rssi">—</div></div>
       <div class="stat"><div class="k muted small">Контроллер</div><div class="value" id="uptime">—</div></div>
+      <div class="stat"><div class="k muted small">Время работы (на момент отчёта)</div><div class="value" id="runTime">—</div></div>
+      <div class="stat"><div class="k muted small">Сервер последнего отчёта</div><div class="value" id="server">—</div></div>
     </div>
   </section>
   <div class="row" style="justify-content:flex-end;margin-bottom:16px">
@@ -92,6 +95,7 @@
       <hr style="border:0;border-top:1px solid #293953;margin:20px 0">
       <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Дата и время (МСК)</h2><span id="clockLocal" class="muted small"></span></div>
       <button type="button" class="secondary" id="btnSyncTime" disabled>🕒 Установить время с компьютера</button>
+      <button type="button" class="secondary" id="btnReboot" disabled>Перезагрузить контроллер</button>
       <p id="timeLine" class="statusline" aria-live="polite" style="margin-top:12px">Автоматическая синхронизация NTP.</p>
     </div>
   </details>
@@ -104,7 +108,8 @@
 const PUBLIC = Object.freeze({"status":"kislorodina-status-a0a522bc084b27fb2bda57d1","verifyPublicHex":"041e896070ec29921cf348521ea97a5f329c5878e15ba0286d9b5526ba19466aa8617a85087644f110cf9461cbc3a0ada6eeabb256c941fe9a751db4d7680b2bd3"});
 const $ = id => document.getElementById(id);
 const set = (id, value) => { $(id).textContent = value; };
-const buttonIds = ['btnStatus','btnInfo','btnHigh','btnLow','btnSyncTime'];
+const buttonIds = ['btnStatus','btnInfo','btnHigh','btnLow','btnSyncTime','btnReboot'];
+const HOSTS=['ntfy.adminforge.de','ntfy.hostux.net','ntfy.jae.fi','ntfy.sh'];
 const hex = data => Array.from(new Uint8Array(data), b => b.toString(16).padStart(2,'0')).join('');
 const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair,16));
 const encode = value => new TextEncoder().encode(value);
@@ -114,8 +119,6 @@ const staleAfter = 25*60; // 15-минутные отчёты + 10 минут д
 const state = {admin:null,last:null,challenge:null,error:false,reading:false,historyBusy:false,pending:new Map(),sending:false,
   generation:0,lastFetch:0,verifyKeyPromise:null,invalidCount:0};
 function laterThan(v, old) {
-  if(state.challenge && v.boot===state.challenge.boot && old && old.boot!==state.challenge.boot) return true;
-  if(state.challenge && old && old.boot===state.challenge.boot && v.boot!==state.challenge.boot) return false;
   return !old || v.time > old.time || (v.time === old.time && v.boot === old.boot && v.seq > old.seq);
 }
 function ageOf(v){return v ? Math.max(Date.now()/1000-v.time, v.ageOnRead+(performance.now()-v.readAt)/1000) : 0;}
@@ -124,7 +127,7 @@ function render() {
   const age = ageOf(v);
   const networkBad = !navigator.onLine || state.error;
   const expired = v && (age >= staleAfter || v.time > Date.now()/1000+5);
-  const waitingForTime = !!state.challenge && Date.now()/1000-state.challenge.posted < 35*60 && (!v || v.boot!==state.challenge.boot);
+  const waitingForTime = !!state.challenge && Date.now()/1000-state.challenge.posted < 35*60 && (!v || (v.boot!==state.challenge.boot && state.challenge.posted>v.time));
   const current = !!v && !networkBad && !expired && !waitingForTime;
   let title='ОЖИДАНИЕ ДАННЫХ', details='Обновляем состояние…';
   let link='ОЖИДАЕМ ДАННЫЕ', tone='', icon='?';
@@ -151,7 +154,9 @@ function render() {
   set('lastSeen',v?stamp(v.time):'—');
   set('age',v?ageText(Math.max(0,age)):'—');
   set('rssi',v?v.rssi+' dBm':'—');
-  set('uptime',v?v.model+' · '+ageText(v.uptime):'—');
+  set('uptime',v?v.model:'—');
+  set('runTime',v?ageText(v.uptime):'—');
+  set('server',v?v.host:'—');
   set('clockLocal',stamp(Date.now()/1000)+' МСК');
   for (const [nonce,pending] of state.pending) {
     if(Date.now()>=pending.until){
@@ -166,26 +171,32 @@ function render() {
   $('adminLogged').hidden=!admin;
   set('adminBadge',admin?'· доступ открыт':'');
 }
-async function messages(topic,since) {
-  const response=await fetch('https://ntfy.sh/'+encodeURIComponent(topic)+'/json?poll=1&since='+since,
+async function messagesFrom(host,topic,since) {
+  const response=await fetch('https://'+host+'/'+encodeURIComponent(topic)+'/json?poll=1&since='+since,
     {cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(14000)});
   if (!response.ok) throw Error('HTTP '+response.status);
   const body=(await response.text()).trim();
   const lines=body ? body.split('\n').filter(Boolean) : [];
-  return lines.map(line=>JSON.parse(line)).filter(m=>m.event==='message' && m.topic===topic);
+  return lines.map(line=>JSON.parse(line)).filter(m=>m.event==='message' && m.topic===topic).map(m=>({...m,sourceHost:host}));
+}
+async function messages(topic,since) {
+  const results=await Promise.allSettled(HOSTS.map(h=>messagesFrom(h,topic,since)));
+  const good=results.filter(r=>r.status==='fulfilled');
+  if(!good.length)throw Error('Все серверы недоступны');
+  return good.flatMap(r=>r.value).sort((a,b)=>a.time-b.time);
 }
 function parseReport(raw) {
   const p=raw.split('|');
-  if (p.length!==14 || p[0]!=='KR3' || p[1]!=='S' || !/^\d{10}$/.test(p[2]) ||
+  if ((p[10]==='1.6' ? p.length!==15 || !HOSTS.includes(p[13]) : p.length!==14) || p[0]!=='KR3' || p[1]!=='S' || !/^\d{10}$/.test(p[2]) ||
       !/^[0-9a-f]{16}$/.test(p[3]) || !/^\d{1,10}$/.test(p[4]) || !/^[01]$/.test(p[5]) ||
       !/^[01]$/.test(p[6]) || !/^-?\d{1,3}$/.test(p[7]) || !/^\d{1,12}$/.test(p[8]) ||
-      p[9]!=='ESP32-S3' || !/^1\.(3|4|5)$/.test(p[10]) || !/^\d{1,10}$/.test(p[11]) ||
-      !/^(-|[0-9a-f]{24}\.(ok|error))$/.test(p[12]) || !/^[0-9a-f]{128}$/.test(p[13])) throw Error('Формат отчёта KR3');
+      p[9]!=='ESP32-S3' || !/^1\.(3|4|5|6)$/.test(p[10]) || !/^\d{1,10}$/.test(p[11]) ||
+      !/^(-|[0-9a-f]{24}\.(ok|error))$/.test(p[12]) || !/^[0-9a-f]{128}$/.test(p.at(-1))) throw Error('Формат отчёта KR3');
   const age=Date.now()/1000-Number(p[2]);
   if (age < -5 || age > 14*86400) throw Error('Недостоверное время отчёта');
   return {time:Number(p[2]),boot:p[3],seq:Number(p[4]),mask:Number(p[5])+2*Number(p[6]),
     rssi:Number(p[7]),uptime:Number(p[8]),model:p[9],version:p[10],lost:Number(p[11]),reply:p[12],
-    ageOnRead:Math.max(0,age),readAt:performance.now(),sig:p[13],raw:p.slice(0,-1).join('|')};
+    ageOnRead:Math.max(0,age),readAt:performance.now(),host:p[10]==='1.6'?p[13]:null,sig:p.at(-1),raw:p.slice(0,-1).join('|')};
 }
 function getVerifyKey() {
   if (!state.verifyKeyPromise) {
@@ -200,7 +211,8 @@ async function verifiedReport(msg) {
   try {v=parseReport(String(msg.message));} catch {return null;}
   const key=await getVerifyKey();
   const valid=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,bytes(v.sig),encode(v.raw));
-  return valid?v:null;
+  if(!valid || (v.host && v.host!==msg.sourceHost))return null;
+  v.host=msg.sourceHost;return v;
 }
 // Подписанный ESP32 вызов восстановления времени после полной потери питания.
 // KR4|B|boot_id|one_time_challenge|mask|ecdsa_signature
@@ -225,18 +237,20 @@ function acceptReport(v) {
   if(awaited){
     if(awaited.cmd==='SYNC_TIME') set('timeLine',v.reply.endsWith('.ok')?'Время установлено на ESP32.':'ESP32 отклонила установку времени.');
     set('actionLine',v.reply.endsWith('.ok')?
-      'ESP32 подтвердила '+awaited.cmd+'.':'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
+      (awaited.cmd==='REBOOT'?'ESP32 приняла команду перезагрузки. Проверьте новый отчёт и время работы.':'ESP32 подтвердила '+awaited.cmd+'.'):'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
     state.pending.delete(nonce);
   }
   return changed;
 }
 // Поток только для чтения. При сбое остаётся штатный опрос раз в 45 секунд.
-let liveSource=null;
+const liveSources=new Map();
 function startLive(){
-  if(typeof EventSource==='undefined'||liveSource)return;
+  if(typeof EventSource==='undefined')return;
+  for(const host of HOSTS){
+  if(liveSources.has(host))continue;
   try{
-    const source=new EventSource('https://ntfy.sh/'+encodeURIComponent(PUBLIC.status)+'/sse');
-    liveSource=source;
+    const source=new EventSource('https://'+host+'/'+encodeURIComponent(PUBLIC.status)+'/sse');
+    liveSources.set(host,source);
     let opened=false;
     source.onopen=()=>{
       if(opened){refresh();historyLoad();}
@@ -244,13 +258,13 @@ function startLive(){
     };
     source.onmessage=async e=>{
       try{
-        const msg=JSON.parse(e.data);
+        const msg={...JSON.parse(e.data),sourceHost:host};
         if(msg.event!=='message'||msg.topic!==PUBLIC.status)return;
         if(String(msg.message||'').startsWith('KR4|B|')){
           const ch=await verifiedChallenge(msg);
           if(!ch)return;
           if(!state.challenge||ch.posted>=state.challenge.posted)state.challenge=ch;
-          if(!state.last||state.challenge.boot!==state.last.boot)set('timeLine','ESP32 ожидает время. Для восстановления нажмите кнопку ниже.');
+          if(!state.last||(state.challenge.boot!==state.last.boot && state.challenge.posted>state.last.time))set('timeLine','ESP32 ожидает время. Для восстановления нажмите кнопку ниже.');
           state.lastFetch=Date.now();state.error=false;render();return;
         }
         const v=await verifiedReport(msg);
@@ -264,11 +278,12 @@ function startLive(){
     // EventSource сам переподключается. Опрос остаётся резервом и при ошибке потока.
     source.onerror=()=>{};
   }catch(e){/* Резервный опрос уже включён. */}
+  }
 }
 async function refresh() {
   if(state.reading)return;
   state.reading=true;render();
-  const generation=state.generation;
+  const generation=state.generation, started=Date.now();
   try {
     const list=await messages(PUBLIC.status,'12h');
     let bad=0, matched=0;
@@ -287,10 +302,10 @@ async function refresh() {
     if (generation!==state.generation)return;
     state.invalidCount=bad;
     state.lastFetch=Date.now();state.error=false;
-    if(state.challenge && (!state.last || state.challenge.boot!==state.last.boot)) {
+    if(state.challenge && (!state.last || (state.challenge.boot!==state.last.boot && state.challenge.posted>state.last.time))) {
       set('timeLine','ESP32 ожидает время. Для восстановления нажмите кнопку ниже.');
     }
-  }catch(e){if(generation===state.generation){state.error=true;}}
+  }catch(e){if(generation===state.generation && state.lastFetch<=started){state.error=true;}}
   finally{state.reading=false;render();}
 }
 async function historyLoad() {
@@ -327,6 +342,7 @@ async function command(cmd) {
   const s=state.admin;
   if(!s || state.sending || !navigator.onLine)return;
   if(cmd.startsWith('TEST_')&&!confirm('Отправить сотрудникам ТЕСТОВОЕ уведомление?'))return;
+  if(cmd==='REBOOT'&&!confirm('Перезагрузить ESP32? До получения нового отчёта считайте состояние неизвестным.'))return;
   if(cmd==='SYNC_TIME'&&!confirm('Установить на ESP32 московское время '+stamp(Date.now()/1000)+' по часам этого компьютера?'))return;
   $('adminPanel').open=true;
   const nonce=hex(crypto.getRandomValues(new Uint8Array(12))),now=Date.now();
@@ -334,21 +350,27 @@ async function command(cmd) {
   // При отсутствии NTP ESP32 подписывает идентификатор этой загрузки. Обычная
   // команда требует точных часов, резервная опирается на одноразовый challenge.
   const needsBootstrap=cmd==='SYNC_TIME' && ch && Date.now()/1000-ch.posted<35*60 &&
-    (!state.last || state.last.boot!==ch.boot);
+    (!state.last || (state.last.boot!==ch.boot && ch.posted>state.last.time));
   state.sending=true;render();
   try {
     const base=needsBootstrap ? ['KR4','T',now,nonce,ch.boot,ch.token].join('|')
       : ['KR2','C',now,nonce,cmd].join('|');
     const signature=hex(await crypto.subtle.sign('HMAC',s.key,encode(base)));
     if(s!==state.admin)return;
-    const resp=await fetch('https://ntfy.sh/',{method:'POST',credentials:'omit',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({topic:s.admin,title:'Запрос '+cmd,message:base+'|'+signature,priority:1}),
-      signal:AbortSignal.timeout(15000)});
-    if(!resp.ok)throw Error('HTTP '+resp.status);
-    if(s!==state.admin)return;
     state.pending.set(nonce,{nonce,cmd,until:now+120000});
-    set('actionLine','Запрос '+cmd+' отправлен. Ожидаем ответ устройства.');
+    set('actionLine','Отправляем запрос '+cmd+' на серверы…');
+    const results=await Promise.allSettled(HOSTS.map(async host=>{
+      const resp=await fetch('https://'+host+'/',{method:'POST',credentials:'omit',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({topic:s.admin,title:'Запрос '+cmd,message:base+'|'+signature,priority:1}),
+        signal:AbortSignal.timeout(15000)});
+      if(!resp.ok)throw Error('HTTP '+resp.status);
+    }));
+    if(s!==state.admin)return;
+    if(!state.pending.has(nonce))return; // подписанный ответ уже получен
+    const count=results.filter(r=>r.status==='fulfilled').length;
+    if(!count){set('actionLine','Ни один сервер не подтвердил отправку. Выполнение неизвестно.');return;}
+    set('actionLine','Запрос '+cmd+' принят серверами: '+count+'/'+HOSTS.length+'. Ожидаем ответ ESP32.');
     if(cmd==='SYNC_TIME') set('timeLine','Команда синхронизации отправлена. Ожидаем подтверждение ESP32.');
     setTimeout(refresh,20000);
   }catch(e){if(s===state.admin){set('actionLine','Команда не отправлена: '+e.message);}}
@@ -387,7 +409,7 @@ $('btnConnect').addEventListener('click',async()=>{
 });
 $('btnLock').addEventListener('click',lock);
 $('btnRefresh').addEventListener('click',()=>{refresh();historyLoad();});
-for(const [id,cmd] of Object.entries({btnStatus:'STATUS',btnInfo:'INFO',btnHigh:'TEST_HIGH',btnLow:'TEST_LOW',btnSyncTime:'SYNC_TIME'}))$(''+id).addEventListener('click',()=>command(cmd));
+for(const [id,cmd] of Object.entries({btnStatus:'STATUS',btnInfo:'INFO',btnHigh:'TEST_HIGH',btnLow:'TEST_LOW',btnSyncTime:'SYNC_TIME',btnReboot:'REBOOT'}))$(''+id).addEventListener('click',()=>command(cmd));
 setInterval(render,1000);
 setInterval(refresh,45000); // чтение GET, НЕ публикация сообщения
 setInterval(historyLoad,180000);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/Jeqy0rnxqg3aqR8fZ7LuaaBSaktKiTG3LVecx1wKkM='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2dKNDldcOVOGEUQnY/176FdhkbWpb5VvaNWp9v9tQi4='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -92,6 +92,7 @@
         <button type="button" id="btnHigh" class="warning" disabled>🧪 Тест высокого давления</button>
         <button type="button" id="btnLow" class="warning" disabled>🧪 Тест низкого давления</button>
       </div>
+      <p id="commandDiag" class="statusline" aria-live="polite" hidden></p>
       <p id="actionLine" class="statusline" aria-live="polite" style="margin-top:13px">Для отправки команд загрузите личную конфигурацию.</p>
       <hr style="border:0;border-top:1px solid #293953;margin:20px 0">
       <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Дата и время (МСК)</h2><span id="clockLocal" class="muted small"></span></div>
@@ -454,14 +455,29 @@ async function command(cmd) {
     if(s!==state.admin)return;
     state.pending.set(nonce,{nonce,cmd,until:now+120000});
     set('actionLine','Отправляем запрос '+cmd+' на серверы…');
+    const diag=$('commandDiag');
+    diag.hidden=false;
+    const active=state.last?.host;
+    const message=base+'|'+signature;
+    set('commandDiag','Сервер ESP32: '+(active||'неизвестен')+'. Проверяем доставку команды…');
     const results=await Promise.allSettled(HOSTS.map(async host=>{
       const resp=await fetch('https://'+host+'/',{method:'POST',credentials:'omit',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({topic:s.admin,title:'Запрос '+cmd,message:base+'|'+signature,priority:1}),
+        body:JSON.stringify({topic:s.admin,title:'Запрос '+cmd,message,priority:1}),
         signal:AbortSignal.timeout(15000)});
       if(!resp.ok)throw Error('HTTP '+resp.status);
+      // Проверяем ту же выдачу кеша, которую запрашивает установленная ESP32.
+      try {
+        const cache=await fetch('https://'+host+'/'+encodeURIComponent(s.admin)+'/json?poll=1&since=125s&priority=min',
+          {cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)});
+        if(!cache.ok)return 'принял; чтение HTTP '+cache.status;
+        const lines=(await cache.text()).split('\n');
+        const found=lines.some(line=>{try{const m=JSON.parse(line);return m.event==='message'&&m.topic===s.admin&&m.message===message;}catch(_){return false;}});
+        return found?'команда в кеше':'принял; команда не найдена в кеше';
+      }catch(e){return 'принял; чтение недоступно';}
     }));
     if(s!==state.admin)return;
+    set('commandDiag','Сервер ESP32: '+(active||'неизвестен')+'. '+HOSTS.map((host,i)=>host+': '+(results[i].status==='fulfilled'?results[i].value:('не подтверждён ('+(results[i].reason?.message||'ошибка сети')+')'))).join(' · '));
     if(!state.pending.has(nonce))return; // подписанный ответ уже получен
     const count=results.filter(r=>r.status==='fulfilled').length;
     if(!count){set('actionLine','Ни один сервер не подтвердил отправку. Выполнение неизвестно.');return;}
@@ -474,6 +490,7 @@ async function command(cmd) {
 function lock() {
   state.generation++;state.admin=null;state.pending.clear();state.sending=false;
   $('cfgFile').value='';$('btnConnect').disabled=true;
+  $('commandDiag').hidden=true;set('commandDiag','');
   set('adminLine','Доступ закрыт.');
   set('actionLine','Загрузите личный файл для отправки команд.');
   set('timeLine','Автоматическая синхронизация NTP.');

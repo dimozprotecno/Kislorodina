@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qMJT/VEn47gwvDDBo5DKbEGbV5sj6VS4Acyf3ijPXG4='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cP/V3YHfU41Hu9mAtZFpj8h9+VuFkDuMymiGmW7jYco='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -67,6 +67,7 @@
     </div>
   </section>
   <div class="row" style="justify-content:flex-end;margin-bottom:16px">
+    <button id="btnSound" class="secondary" type="button" aria-pressed="false">🔇 Включить звук</button>
     <button id="btnRefresh" class="secondary" type="button">↻ Обновить данные</button>
   </div>
   <div style="margin:16px auto;padding:12px;text-align:center;color:#d4deed;font-size:clamp(15px,2.1vw,20px);font-style:italic;line-height:1.55">«Мы не изменяем давление. Мы восстанавливаем его исторические границы.»</div>
@@ -121,6 +122,82 @@ function laterThan(v, old) {
   return !old || v.time > old.time || (v.time === old.time && v.boot === old.boot && v.seq > old.seq);
 }
 function ageOf(v){return v ? Math.max(Date.now()/1000-v.time, v.ageOnRead+(performance.now()-v.readAt)/1000) : 0;}
+// Локальная звуковая сигнализация: только подтверждённое состояние контроллера.
+const siren={ctx:null,osc:null,amp:null,enabled:false,latched:false};
+function soundButton(){
+  const on=siren.enabled && siren.ctx?.state==='running';
+  const btn=$('btnSound');
+  btn.textContent=on?'🔊 Отключить звук':'🔇 Включить звук';
+  btn.setAttribute('aria-pressed',String(on));
+}
+function stopSiren(){
+  if(!siren.osc)return;
+  const osc=siren.osc,amp=siren.amp,t=siren.ctx.currentTime;
+  siren.osc=null;siren.amp=null;
+  try {
+    amp.gain.cancelScheduledValues(t);
+    amp.gain.setTargetAtTime(0,t,0.045);
+    osc.stop(t+0.25);
+  }catch(e){try{osc.stop();}catch(_){}}
+  osc.onended=()=>{osc.disconnect();amp.disconnect();};
+}
+function syncSiren(current,mask){
+  // Потеря связи не отменяет уже подтверждённую тревогу.
+  if(current)siren.latched=mask!==0;
+  if(!siren.enabled || !siren.latched || siren.ctx?.state!=='running'){
+    stopSiren();return;
+  }
+  if(siren.osc)return;
+  const ctx=siren.ctx;
+  const osc=ctx.createOscillator(),amp=ctx.createGain();
+  // Имитация моторной сирены: гармоники ротора и плавный цикл разгона/выбега.
+  const real=new Float32Array([0,0,0,0,0,0]);
+  const imag=new Float32Array([0,1,0.36,0.22,0.09,0.05]);
+  osc.setPeriodicWave(ctx.createPeriodicWave(real,imag));
+  osc.connect(amp);amp.connect(ctx.destination);
+  const t=ctx.currentTime;
+  amp.gain.setValueAtTime(0,t);
+  amp.gain.linearRampToValueAtTime(0.19,t+0.5);
+  osc.frequency.setValueAtTime(280,t);
+  siren.osc=osc;siren.amp=amp;
+  osc.start(t);
+  siren.nextCycle=t;
+  scheduleSiren();
+}
+function scheduleSiren(){
+  if(!siren.osc || siren.ctx.state!=='running')return;
+  const t=siren.ctx.currentTime,f=siren.osc.frequency;
+  if(siren.nextCycle<t-1){
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(280,t);
+    siren.nextCycle=t;
+  }
+  while(siren.nextCycle<t+14){
+    const x=siren.nextCycle;
+    f.setValueAtTime(280,x);
+    f.exponentialRampToValueAtTime(840,x+5);
+    f.setValueAtTime(840,x+7);
+    f.exponentialRampToValueAtTime(280,x+12);
+    siren.nextCycle=x+12;
+  }
+}
+$('btnSound').addEventListener('click',async()=>{
+  if(siren.enabled && siren.ctx?.state==='running'){
+    siren.enabled=false;stopSiren();soundButton();return;
+  }
+  try{
+    const Ctx=window.AudioContext||window.webkitAudioContext;
+    if(!Ctx)throw Error('no audio');
+    if(!siren.ctx){
+      siren.ctx=new Ctx();
+      siren.ctx.onstatechange=()=>{soundButton();if(siren.ctx.state==='running')render();};
+    }
+    await siren.ctx.resume();
+    siren.enabled=siren.ctx.state==='running';
+    soundButton();render();
+  }catch(e){siren.enabled=false;soundButton();$('btnSound').textContent='Звук недоступен';}
+});
+setInterval(scheduleSiren,500);
 function render() {
   const admin = state.admin, v = state.last;
   const age = ageOf(v);
@@ -148,6 +225,7 @@ function render() {
     details='Нет актуальных данных с контроллера.';
     link='НЕТ ДАННЫХ'; tone='warn'; icon='!';
   }
+  try{syncSiren(current,v?v.mask:0);}catch(e){siren.enabled=false;stopSiren();soundButton();}
   $('hero').className='hero '+tone;
   set('heroText',title);set('heroIcon',icon);set('heroDetails',details);set('connection',link);
   set('lastSeen',v?stamp(v.time):'—');

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cP/V3YHfU41Hu9mAtZFpj8h9+VuFkDuMymiGmW7jYco='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/Jeqy0rnxqg3aqR8fZ7LuaaBSaktKiTG3LVecx1wKkM='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -123,7 +123,14 @@ function laterThan(v, old) {
 }
 function ageOf(v){return v ? Math.max(Date.now()/1000-v.time, v.ageOnRead+(performance.now()-v.readAt)/1000) : 0;}
 // Локальная звуковая сигнализация: только подтверждённое состояние контроллера.
-const siren={ctx:null,osc:null,amp:null,enabled:false,latched:false};
+const siren={ctx:null,osc:null,amp:null,voices:[],enabled:false,latched:false};
+// Двухроторный характер + тихий диссонанс: основной тон, малая терция и тритон.
+const sirenVoices=[
+  {ratio:1,level:0.68,partials:[0,1,0.36,0.22,0.12,0.06]},
+  {ratio:6/5,level:0.43,partials:[0,1,0.27,0.16,0.07]},
+  {ratio:Math.SQRT2,level:0.20,partials:[0,1,0.18,0.09]}
+];
+const sirenLow=165,sirenHigh=570,sirenPeriod=14;
 function soundButton(){
   const on=siren.enabled && siren.ctx?.state==='running';
   const btn=$('btnSound');
@@ -132,14 +139,17 @@ function soundButton(){
 }
 function stopSiren(){
   if(!siren.osc)return;
-  const osc=siren.osc,amp=siren.amp,t=siren.ctx.currentTime;
-  siren.osc=null;siren.amp=null;
+  const voices=siren.voices,amp=siren.amp,t=siren.ctx.currentTime;
+  siren.osc=null;siren.amp=null;siren.voices=[];
   try {
     amp.gain.cancelScheduledValues(t);
-    amp.gain.setTargetAtTime(0,t,0.045);
-    osc.stop(t+0.25);
-  }catch(e){try{osc.stop();}catch(_){}}
-  osc.onended=()=>{osc.disconnect();amp.disconnect();};
+    amp.gain.setTargetAtTime(0,t,0.06);
+  }catch(e){}
+  let remaining=voices.length;
+  for(const v of voices){
+    v.osc.onended=()=>{v.osc.disconnect();v.mix.disconnect();if(--remaining===0)amp.disconnect();};
+    try{v.osc.stop(t+0.3);}catch(e){v.osc.disconnect();v.mix.disconnect();if(--remaining===0)amp.disconnect();}
+  }
 }
 function syncSiren(current,mask){
   // Потеря связи не отменяет уже подтверждённую тревогу.
@@ -148,37 +158,45 @@ function syncSiren(current,mask){
     stopSiren();return;
   }
   if(siren.osc)return;
-  const ctx=siren.ctx;
-  const osc=ctx.createOscillator(),amp=ctx.createGain();
-  // Имитация моторной сирены: гармоники ротора и плавный цикл разгона/выбега.
-  const real=new Float32Array([0,0,0,0,0,0]);
-  const imag=new Float32Array([0,1,0.36,0.22,0.09,0.05]);
-  osc.setPeriodicWave(ctx.createPeriodicWave(real,imag));
-  osc.connect(amp);amp.connect(ctx.destination);
-  const t=ctx.currentTime;
+  const ctx=siren.ctx,t=ctx.currentTime;
+  const amp=ctx.createGain();
+  amp.connect(ctx.destination);
   amp.gain.setValueAtTime(0,t);
-  amp.gain.linearRampToValueAtTime(0.19,t+0.5);
-  osc.frequency.setValueAtTime(280,t);
-  siren.osc=osc;siren.amp=amp;
-  osc.start(t);
+  amp.gain.linearRampToValueAtTime(0.23,t+0.6);
+  const voices=sirenVoices.map(spec=>{
+    const osc=ctx.createOscillator(),mix=ctx.createGain();
+    const imag=new Float32Array(spec.partials);
+    osc.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(imag.length),imag));
+    mix.gain.value=spec.level;
+    osc.connect(mix);mix.connect(amp);
+    osc.frequency.setValueAtTime(sirenLow*spec.ratio,t);
+    osc.start(t);
+    return {osc,mix,ratio:spec.ratio};
+  });
+  siren.osc=voices[0].osc;siren.voices=voices;siren.amp=amp;
   siren.nextCycle=t;
   scheduleSiren();
 }
 function scheduleSiren(){
   if(!siren.osc || siren.ctx.state!=='running')return;
-  const t=siren.ctx.currentTime,f=siren.osc.frequency;
+  const t=siren.ctx.currentTime;
   if(siren.nextCycle<t-1){
-    f.cancelScheduledValues(t);
-    f.setValueAtTime(280,t);
+    for(const v of siren.voices){
+      v.osc.frequency.cancelScheduledValues(t);
+      v.osc.frequency.setValueAtTime(sirenLow*v.ratio,t);
+    }
     siren.nextCycle=t;
   }
-  while(siren.nextCycle<t+14){
+  while(siren.nextCycle<t+16){
     const x=siren.nextCycle;
-    f.setValueAtTime(280,x);
-    f.exponentialRampToValueAtTime(840,x+5);
-    f.setValueAtTime(840,x+7);
-    f.exponentialRampToValueAtTime(280,x+12);
-    siren.nextCycle=x+12;
+    for(const v of siren.voices){
+      const f=v.osc.frequency,lo=sirenLow*v.ratio,hi=sirenHigh*v.ratio;
+      f.setValueAtTime(lo,x);
+      f.exponentialRampToValueAtTime(hi,x+5.5);
+      f.setValueAtTime(hi,x+8);
+      f.exponentialRampToValueAtTime(lo,x+sirenPeriod);
+    }
+    siren.nextCycle=x+sirenPeriod;
   }
 }
 $('btnSound').addEventListener('click',async()=>{

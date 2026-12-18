@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2dKNDldcOVOGEUQnY/176FdhkbWpb5VvaNWp9v9tQi4='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mHfBczbDmgDptiGZO/L/Et/awdzIOPUmtscV/Jh1vks='; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://ntfy.adminforge.de https://ntfy.hostux.net https://ntfy.jae.fi; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -93,6 +93,7 @@
         <button type="button" id="btnLow" class="warning" disabled>🧪 Тест низкого давления</button>
       </div>
       <p id="commandDiag" class="statusline" aria-live="polite" hidden></p>
+      <p id="alertDiag" class="statusline" aria-live="polite" hidden></p>
       <p id="actionLine" class="statusline" aria-live="polite" style="margin-top:13px">Для отправки команд загрузите личную конфигурацию.</p>
       <hr style="border:0;border-top:1px solid #293953;margin:20px 0">
       <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Дата и время (МСК)</h2><span id="clockLocal" class="muted small"></span></div>
@@ -325,6 +326,23 @@ async function verifiedChallenge(msg){
   return good?{boot:fields[2],token:fields[3],posted}:null;
 }
 // Один путь обработки для опроса и постоянной подписки.
+let alertDiagRun=0;
+async function checkAlertCache(){
+  const s=state.admin,host=state.last?.host;
+  if(!s||!HOSTS.includes(host))return;
+  const run=++alertDiagRun, el=$('alertDiag');
+  el.hidden=false;
+  set('alertDiag','Читаем общий канал '+host+'…');
+  try{
+    const rows=await messagesFrom(host,s.alert,'2h');
+    if(state.admin!==s||run!==alertDiagRun)return;
+    const desc=m=>stamp(Number(m.time))+' МСК · '+String(m.title||'Без заголовка')+' · '+String(m.message||'').slice(0,180);
+    const sorted=rows.filter(m=>Number.isFinite(Number(m.time))).sort((a,b)=>Number(b.time)-Number(a.time));
+    const test=sorted.find(m=>String(m.title||'').includes('ТЕСТОВ'));
+    const regular=sorted.find(m=>!String(m.title||'').includes('ТЕСТОВ'));
+    set('alertDiag','Общий канал '+host+' (за 2 ч): '+(test?'последний тест: '+desc(test):'тестовых сообщений нет')+'. '+(regular?'Последнее обычное сообщение: '+desc(regular):'Обычных сообщений нет.'));
+  }catch(e){if(state.admin===s&&run===alertDiagRun)set('alertDiag','Общий канал '+host+': не удалось прочитать кеш ('+e.message+').');}
+}
 function acceptReport(v) {
   const changed=laterThan(v,state.last);
   if(changed)state.last=v;
@@ -335,6 +353,7 @@ function acceptReport(v) {
     set('actionLine',v.reply.endsWith('.ok')?
       (awaited.cmd==='REBOOT'?'ESP32 приняла команду перезагрузки. Проверьте новый отчёт и время работы.':'ESP32 подтвердила '+awaited.cmd+'.'):'ESP32 сообщила об ошибке команды '+awaited.cmd+'.');
     state.pending.delete(nonce);
+    if(awaited.cmd.startsWith('TEST_'))checkAlertCache();
   }
   return changed;
 }
@@ -491,6 +510,7 @@ function lock() {
   state.generation++;state.admin=null;state.pending.clear();state.sending=false;
   $('cfgFile').value='';$('btnConnect').disabled=true;
   $('commandDiag').hidden=true;set('commandDiag','');
+  $('alertDiag').hidden=true;set('alertDiag','');
   set('adminLine','Доступ закрыт.');
   set('actionLine','Загрузите личный файл для отправки команд.');
   set('timeLine','Автоматическая синхронизация NTP.');
@@ -510,13 +530,13 @@ $('btnConnect').addEventListener('click',async()=>{
         new Set([c.telemetry_topic,c.alert_topic,c.admin_topic]).size!==3 ||
         typeof c.hmac_key_hex!=='string'|| !/^[a-f0-9]{64}$/i.test(c.hmac_key_hex))throw Error('Файл не подходит к опубликованной панели.');
     const key=await crypto.subtle.importKey('raw',bytes(c.hmac_key_hex),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-    state.generation++;state.admin={admin:c.admin_topic,key};state.pending.clear();
+    state.generation++;state.admin={admin:c.admin_topic,alert:c.alert_topic,key};state.pending.clear();
     set('adminLine','Доступ открыт до выхода или закрытия вкладки.');
     set('actionLine','Можно отправлять команды.');
     set('timeLine','NTP автоматически. При необходимости установите время с компьютера.');
     $('btnConnect').disabled=true;$('cfgFile').value='';
     $('adminPanel').open=true;
-    render();
+    render();checkAlertCache();
   }catch(e){set('adminLine','Ошибка файла: '+e.message);}
 });
 $('btnLock').addEventListener('click',lock);

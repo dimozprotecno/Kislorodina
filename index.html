@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qhGaoHgOvm96oP/z/NmOGaDEXBBzc65xdXrAphiF9j0='; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.adminforge.de https://ntfy.hostux.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rQz5agQZ5pB9KjdPhjwsN6Gryh9Cgx/JMs4vDQr/Q4k='; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.adminforge.de https://ntfy.hostux.net; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -121,7 +121,7 @@ const stamp = sec => new Date(sec*1000).toLocaleString('ru-RU',{timeZone:'Europe
 const ageText = sec => sec < 60 ? Math.floor(sec) + ' с' : sec < 3600 ? Math.floor(sec/60)+' мин' : Math.floor(sec/3600)+' ч';
 const staleAfter = 25*60; // 15-минутные отчёты + 10 минут допуска
 const state = {admin:null,last:null,challenge:null,error:false,reading:false,historyBusy:false,pending:new Map(),sending:false,
-  generation:0,lastFetch:0,verifyKeyPromise:null,invalidCount:0};
+  generation:0,mirrorChecked:0,lastFetch:0,verifyKeyPromise:null,invalidCount:0};
 function laterThan(v, old) {
   return !old || v.time > old.time || (v.time === old.time && v.boot === old.boot && v.seq > old.seq);
 }
@@ -236,6 +236,9 @@ function render() {
   } else if (networkBad || expired) {
     title='НЕТ СВЯЗИ С КОНТРОЛЛЕРОМ';
     details=v?'Последний отчёт: '+stamp(v.time)+' МСК. Актуальное состояние неизвестно.':'Актуальное состояние неизвестно.';
+    if(expired && !networkBad && state.mirrorChecked){
+      details+=' GitHub проверял серверы в '+stamp(state.mirrorChecked)+' МСК.';
+    }
     link=!navigator.onLine?'БРАУЗЕР БЕЗ СЕТИ':state.error?'ОШИБКА ЧТЕНИЯ':'ОТЧЁТ УСТАРЕЛ'; tone='warn'; icon='!';
   } else if (current) {
     title=['ДАВЛЕНИЕ В НОРМЕ','АВАРИЯ! ДАВЛЕНИЕ ВЫШЕ ЗАДАННОГО ПОРОГА','АВАРИЯ! ДАВЛЕНИЕ НИЖЕ ЗАДАННОГО ПОРОГА','НЕИСПРАВНОСТЬ СИСТЕМЫ КОНТРОЛЯ'][v.mask];
@@ -298,6 +301,8 @@ function snapshot() {
         const data=await r.json();
         if(data.version!==1 || !Array.isArray(data.records) || data.records.length>1200)
           throw Error('Неверный формат отчётов сайта');
+        if(Number.isSafeInteger(data.checkedAt) && data.checkedAt>0 && data.checkedAt<=Date.now()/1000+60)
+          state.mirrorChecked=Math.max(state.mirrorChecked,data.checkedAt);
         return data.records.filter(m=>m && HOSTS.includes(m.sourceHost) &&
           typeof m.message==='string' && m.message.length<=1024 && Number.isSafeInteger(m.time));
       }).finally(()=>{snapshotRequest=null;});

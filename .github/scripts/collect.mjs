@@ -46,4 +46,4 @@ for (const [i,r] of results.entries())
 const records = results.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
 if (!records.length) throw Error('No signed records available; keep previous deployment');
 records.sort((a,b) => a.time-b.time || a.sourceHost.localeCompare(b.sourceHost));
-await writeFile(process.argv[2], JSON.stringify({version:1,records:records.slice(-1200)}));
+await writeFile(process.argv[2], JSON.stringify({version:1,checkedAt:now,records:records.slice(-1200)}));

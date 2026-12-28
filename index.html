@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9v0Xr913DG+qISXxibSKVAiMCRV+XYjtwYqIgFN3ukg='; style-src 'unsafe-inline'; connect-src https://ntfy.adminforge.de https://ntfy.hostux.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qhGaoHgOvm96oP/z/NmOGaDEXBBzc65xdXrAphiF9j0='; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.adminforge.de https://ntfy.hostux.net; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark"/>
   <title>Система контроля "КИСЛОРОДИНА"</title>
@@ -79,6 +79,7 @@
         <input id="cfgFile" type="file" accept=".json,application/json" style="margin-bottom:12px">
         <button id="btnConnect" type="button" disabled>Открыть доступ</button>
       </div>
+      <p class="muted small">Публичный просмотр работает через сайт. Для отправки административных команд нужен прямой доступ к ntfy.</p>
       <div id="adminLogged" hidden class="row">
         <strong class="ok-text">✓ Доступ открыт</strong>
         <button id="btnLock" type="button" class="secondary">Выйти</button>
@@ -286,10 +287,30 @@ async function messagesFrom(host,topic,since) {
   const lines=body ? body.split('\n').filter(Boolean) : [];
   return lines.map(line=>JSON.parse(line)).filter(m=>m.event==='message' && m.topic===topic).map(m=>({...m,sourceHost:host}));
 }
+// The same-origin mirror contains only signed public telemetry. Direct reads and SSE stay available.
+let snapshotRequest=null;
+function snapshot() {
+  if(!snapshotRequest) {
+    const url='./reports.json?minute='+Math.floor(Date.now()/60000);
+    snapshotRequest=fetch(url,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)})
+      .then(async r=>{
+        if(!r.ok)throw Error('HTTP '+r.status);
+        const data=await r.json();
+        if(data.version!==1 || !Array.isArray(data.records) || data.records.length>1200)
+          throw Error('Неверный формат отчётов сайта');
+        return data.records.filter(m=>m && HOSTS.includes(m.sourceHost) &&
+          typeof m.message==='string' && m.message.length<=1024 && Number.isSafeInteger(m.time));
+      }).finally(()=>{snapshotRequest=null;});
+  }
+  return snapshotRequest;
+}
+function reportSources(topic,since) {
+  return [snapshot(),...HOSTS.map(h=>messagesFrom(h,topic,since))];
+}
 async function messages(topic,since) {
-  const results=await Promise.allSettled(HOSTS.map(h=>messagesFrom(h,topic,since)));
+  const results=await Promise.allSettled(reportSources(topic,since));
   const good=results.filter(r=>r.status==='fulfilled');
-  if(!good.length)throw Error('Все серверы недоступны');
+  if(!good.length)throw Error('Не удалось прочитать отчёты с сайта и серверов');
   return good.flatMap(r=>r.value).sort((a,b)=>a.time-b.time);
 }
 function parseReport(raw) {
@@ -408,20 +429,23 @@ async function refresh() {
   state.reading=true;render();
   const generation=state.generation, started=Date.now();
   try {
-    const list=await messages(PUBLIC.status,'12h');
-    let bad=0, matched=0;
-    for (const msg of list) {
-      if(String(msg.message||'').startsWith('KR4|B|')) {
-        const challenge=await verifiedChallenge(msg);
-        if(challenge && (!state.challenge || challenge.posted>=state.challenge.posted)) state.challenge=challenge;
-        else if(!challenge) bad++;
-        continue;
+    let bad=0;
+    const results=await Promise.allSettled(reportSources(PUBLIC.status,'12h').map(async source=>{
+      const list=await source;
+      for(const msg of list){
+        if(generation!==state.generation)return;
+        if(String(msg.message||'').startsWith('KR4|B|')){
+          const ch=await verifiedChallenge(msg);
+          if(ch && (!state.challenge || ch.posted>=state.challenge.posted))state.challenge=ch;
+          else if(!ch)bad++;
+        }else{
+          const v=await verifiedReport(msg);
+          if(v)acceptReport(v); else bad++;
+        }
       }
-      const v=await verifiedReport(msg);
-      if(!v){bad++;continue;}
-      matched++;
-      acceptReport(v);
-    }
+      if(generation===state.generation){state.error=false;state.lastFetch=Date.now();render();}
+    }));
+    if(results.every(r=>r.status==='rejected'))throw Error('Ошибка чтения');
     if (generation!==state.generation)return;
     state.invalidCount=bad;
     state.lastFetch=Date.now();state.error=false;
